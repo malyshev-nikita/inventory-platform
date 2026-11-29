@@ -1,0 +1,45 @@
+name: Deploy
+
+# Manual deploy to EKS. Needs repository variables set from `terraform output`:
+#   AWS_REGION, AWS_DEPLOY_ROLE_ARN, ECR_REPOSITORY_URL, EKS_CLUSTER_NAME
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write  # for OIDC authentication to AWS
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push image
+        run: |
+          IMAGE="${{ vars.ECR_REPOSITORY_URL }}:${{ github.sha }}"
+          docker build -t "$IMAGE" service
+          docker push "$IMAGE"
+
+      - uses: azure/setup-helm@v4
+
+      - name: Deploy with Helm
+        run: |
+          aws eks update-kubeconfig --name "${{ vars.EKS_CLUSTER_NAME }}" --region "${{ vars.AWS_REGION }}"
+          helm upgrade --install inventory-api helm/inventory-api \
+            --namespace inventory \
+            --set image.repository="${{ vars.ECR_REPOSITORY_URL }}" \
+            --set image.tag="${{ github.sha }}" \
+            --wait --timeout 5m
