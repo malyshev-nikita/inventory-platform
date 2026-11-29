@@ -1,0 +1,46 @@
+replicaCount: 2
+
+image:
+  repository: inventory-api
+  tag: ""  # defaults to the chart appVersion; CI sets it to the git SHA
+  pullPolicy: IfNotPresent
+
+# Secret with a DATABASE_URL key, e.g. created by External Secrets Operator
+# from the RDS-managed secret in AWS Secrets Manager.
+database:
+  existingSecret: inventory-db
+  secretKey: DATABASE_URL
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  className: alb
+  host: ""
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 256Mi
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+# Requires the Prometheus Operator CRDs (kube-prometheus-stack).
+serviceMonitor:
+  enabled: false
+  interval: 30s
